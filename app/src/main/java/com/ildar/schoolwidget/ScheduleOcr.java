@@ -456,7 +456,7 @@ public class ScheduleOcr {
                     String s = TextMatch.subject(t);
                     if (s != null) subjVotes.put(s, subjVotes.getOrDefault(s, 0) + 1);
                 }
-                if (t6.toLowerCase(Locale.ROOT).contains("зал")) roomVotes.put("Спортзал", 5);
+                if (t6.toLowerCase(Locale.ROOT).matches("(?sU).*(спорт|с/з|\\bзал\\b).*")) roomVotes.put("Спортзал", 5);
             }
             bmp.recycle();
         }
