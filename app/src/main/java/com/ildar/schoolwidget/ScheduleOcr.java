@@ -456,7 +456,7 @@ public class ScheduleOcr {
                     String s = TextMatch.subject(t);
                     if (s != null) subjVotes.put(s, subjVotes.getOrDefault(s, 0) + 1);
                 }
-                if (t6.toLowerCase(Locale.ROOT).matches("(?sU).*(спорт|с/з|\\bзал\\b).*")) roomVotes.put("Спортзал", 5);
+                if (isGym(t6)) roomVotes.put("Спортзал", 5);
             }
             bmp.recycle();
         }
@@ -502,6 +502,14 @@ public class ScheduleOcr {
             if (letters.length() >= 4) l.subject = "?";
         }
         return l;
+    }
+
+    /** «Спортзал», «с/з», отдельное слово «зал» (но не «Мазалова»). */
+    static boolean isGym(String text) {
+        String low = text.toLowerCase(Locale.ROOT);
+        if (low.contains("спорт") || low.contains("с/з")) return true;
+        for (String w : low.split("[^а-яё]+")) if (w.equals("зал")) return true;
+        return false;
     }
 
     // ---------- Время ----------
