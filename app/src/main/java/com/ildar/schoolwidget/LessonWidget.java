@@ -20,62 +20,45 @@ import java.util.List;
 
 public class LessonWidget extends AppWidgetProvider {
 
-    private static final String[] DAY_ACC = {"", "в понедельник", "во вторник", "в среду",
+    static final String[] DAY_ACC = {"", "в понедельник", "во вторник", "в среду",
             "в четверг", "в пятницу", "в субботу", "в воскресенье"};
-    private static final String[] DAY_SHORT = {"", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
+    static final String[] DAY_SHORT = {"", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
 
-    /** Урок, привязанный к конкретной дате. */
-    static class Slot {
-        final Lesson lesson;
-        final LocalDate date;
+    /** Урок, привязанный к дате. */
+    public static class Slot {
+        public final Lesson lesson;
+        public final LocalDate date;
 
         Slot(Lesson l, LocalDate d) {
             lesson = l;
             date = d;
         }
 
-        LocalDateTime start() {
+        public LocalDateTime start() {
             return date.atStartOfDay().plusMinutes(lesson.start);
         }
 
-        LocalDateTime end() {
+        public LocalDateTime end() {
             return date.atStartOfDay().plusMinutes(lesson.end);
         }
     }
 
-    @Override
-    public void onUpdate(Context context, AppWidgetManager mgr, int[] ids) {
-        updateAll(context);
-    }
+    /** Что показывать сейчас. */
+    public static class Now {
+        public Slot main;          // null — расписания нет
+        public boolean isNow;      // урок идёт прямо сейчас
+        public List<Slot> rest = new ArrayList<>();
+        public LocalDateTime target;
 
-    @Override
-    public void onReceive(Context context, Intent intent) {
-        super.onReceive(context, intent);
-        if (UpdateReceiver.ACTION_TICK.equals(intent.getAction())) {
-            updateAll(context);
+        public String whenText(LocalDate today) {
+            if (main == null) return "";
+            return isNow ? "Идёт сейчас" : dayWord(today, main.date);
         }
     }
 
-    @Override
-    public void onDisabled(Context context) {
-        AlarmManager am = context.getSystemService(AlarmManager.class);
-        if (am != null) am.cancel(tickIntent(context));
-    }
-
-    public static void updateAll(Context context) {
-        AppWidgetManager mgr = AppWidgetManager.getInstance(context);
-        int[] ids = mgr.getAppWidgetIds(new ComponentName(context, LessonWidget.class));
-        LocalDateTime now = LocalDateTime.now();
-        LocalDateTime nextChange = null;
-
-        RemoteViews v = new RemoteViews(context.getPackageName(), R.layout.widget_lesson);
-        Intent open = new Intent(context, MainActivity.class);
-        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        PendingIntent pi = PendingIntent.getActivity(context, 0, open,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        v.setOnClickPendingIntent(R.id.root, pi);
-
-        Storage st = new Storage(context);
+    public static Now compute(Context c, LocalDateTime now) {
+        Storage st = new Storage(c);
+        Now res = new Now();
         Slot current = null;
         List<Slot> upcoming = new ArrayList<>();
         LocalDate today = now.toLocalDate();
@@ -90,77 +73,120 @@ public class LessonWidget extends AppWidgetProvider {
                 }
             }
         }
-
-        Slot main;
-        List<Slot> rest = new ArrayList<>();
         if (current != null) {
-            main = current;
-            rest.addAll(upcoming);
+            res.main = current;
+            res.isNow = true;
+            res.rest.addAll(upcoming.subList(0, Math.min(2, upcoming.size())));
+            res.target = current.end();
         } else if (!upcoming.isEmpty()) {
-            main = upcoming.get(0);
-            rest.addAll(upcoming.subList(1, upcoming.size()));
-        } else {
-            main = null;
+            res.main = upcoming.get(0);
+            res.rest.addAll(upcoming.subList(1, upcoming.size()));
+            res.target = res.main.start();
+        }
+        return res;
+    }
+
+    @Override
+    public void onUpdate(Context context, AppWidgetManager mgr, int[] ids) {
+        updateAll(context);
+    }
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        super.onReceive(context, intent);
+        if (UpdateReceiver.ACTION_TICK.equals(intent.getAction())) updateAll(context);
+    }
+
+    @Override
+    public void onDisabled(Context context) {
+        AlarmManager am = context.getSystemService(AlarmManager.class);
+        if (am != null) am.cancel(tickIntent(context));
+    }
+
+    public static void updateAll(Context context) {
+        AppWidgetManager mgr = AppWidgetManager.getInstance(context);
+        int[] ids = mgr.getAppWidgetIds(new ComponentName(context, LessonWidget.class));
+        if (ids == null || ids.length == 0) return;
+
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate today = now.toLocalDate();
+        Now info = compute(context, now);
+        boolean nuvora = "nuvora".equals(new Storage(context).getTheme());
+        int accent = nuvora ? 0xFFA9C8FF : 0xFFF5D3A8;
+        int muted = nuvora ? 0xFF9A9AA2 : 0xFFF5D3A8;
+
+        RemoteViews v = new RemoteViews(context.getPackageName(), R.layout.widget_lesson);
+        v.setInt(R.id.root, "setBackgroundResource", nuvora ? R.drawable.bg_widget_nuvora : R.drawable.bg_widget);
+        v.setInt(R.id.right, "setBackgroundResource", nuvora ? R.drawable.bg_inner_nuvora : R.drawable.bg_inner);
+        v.setTextColor(R.id.tv_label, accent);
+        v.setTextColor(R.id.tv_next_label, accent);
+        for (int id : new int[]{R.id.tv_room, R.id.tv_when, R.id.chrono, R.id.tv_n1_info, R.id.tv_n2_info}) {
+            v.setTextColor(id, muted);
         }
 
-        if (main == null) {
+        Intent open = new Intent(context, MainActivity.class);
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        v.setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(context, 0, open,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+
+        if (info.main == null) {
             v.setTextViewText(R.id.tv_label, "ШКОЛЬНЫЙ ВИДЖЕТ");
             v.setTextViewText(R.id.tv_subject, "Нет расписания");
             v.setTextViewText(R.id.tv_room, "Нажми, чтобы добавить фото");
+            v.setViewVisibility(R.id.tv_room, View.VISIBLE);
             v.setTextViewText(R.id.tv_time, "");
             v.setTextViewText(R.id.tv_when, "");
             v.setViewVisibility(R.id.chrono, View.GONE);
             v.setViewVisibility(R.id.right, View.GONE);
         } else {
-            boolean isNow = (main == current);
-            v.setTextViewText(R.id.tv_label, isNow ? "СЕЙЧАС ИДЁТ" : "СЛЕДУЮЩИЙ УРОК");
+            Slot main = info.main;
+            v.setTextViewText(R.id.tv_label, info.isNow ? "СЕЙЧАС ИДЁТ" : "СЛЕДУЮЩИЙ УРОК");
             v.setTextViewText(R.id.tv_subject, Emoji.of(main.lesson.subject) + " " + main.lesson.subject);
             String room = main.lesson.roomText();
             v.setTextViewText(R.id.tv_room, room);
             v.setViewVisibility(R.id.tv_room, room.isEmpty() ? View.GONE : View.VISIBLE);
             v.setTextViewText(R.id.tv_time, main.lesson.timeRange());
 
-            LocalDateTime target = isNow ? main.end() : main.start();
-            long millisLeft = java.time.Duration.between(now, target).toMillis();
-            v.setTextViewText(R.id.tv_when, isNow ? "До конца " : dayWord(today, main.date) + " · через ");
+            long millisLeft = java.time.Duration.between(now, info.target).toMillis();
+            v.setTextViewText(R.id.tv_when, info.isNow ? "До конца " : dayWord(today, main.date) + " · через ");
             v.setViewVisibility(R.id.chrono, View.VISIBLE);
             v.setChronometer(R.id.chrono, SystemClock.elapsedRealtime() + millisLeft, null, true);
             v.setChronometerCountDown(R.id.chrono, true);
-            nextChange = target;
 
-            if (rest.isEmpty()) {
+            if (info.rest.isEmpty()) {
                 v.setViewVisibility(R.id.right, View.GONE);
             } else {
                 v.setViewVisibility(R.id.right, View.VISIBLE);
-                fillNext(v, rest.get(0), main.date, R.id.tv_n1_subject, R.id.tv_n1_info);
-                if (rest.size() > 1) {
-                    fillNext(v, rest.get(1), main.date, R.id.tv_n2_subject, R.id.tv_n2_info);
+                fillNext(v, info.rest.get(0), main.date, R.id.tv_n1_subject, R.id.tv_n1_info);
+                if (info.rest.size() > 1) {
+                    fillNext(v, info.rest.get(1), main.date, R.id.tv_n2_subject, R.id.tv_n2_info);
                 } else {
                     v.setTextViewText(R.id.tv_n2_subject, "");
                     v.setTextViewText(R.id.tv_n2_info, "");
                 }
             }
         }
+        mgr.updateAppWidget(ids, v);
 
-        if (ids != null && ids.length > 0) {
-            mgr.updateAppWidget(ids, v);
-            // Обновиться в момент смены урока и в полночь (чтобы «Завтра» стало «Сегодня»).
-            LocalDateTime midnight = today.plusDays(1).atStartOfDay();
-            if (nextChange == null || midnight.isBefore(nextChange)) nextChange = midnight;
-            scheduleTick(context, nextChange.plusSeconds(1));
-        }
+        LocalDateTime next = today.plusDays(1).atStartOfDay();
+        if (info.target != null && info.target.isBefore(next)) next = info.target;
+        scheduleTick(context, next.plusSeconds(1));
     }
 
     private static void fillNext(RemoteViews v, Slot s, LocalDate mainDate, int subjId, int infoId) {
         v.setTextViewText(subjId, Emoji.of(s.lesson.subject) + " " + s.lesson.subject);
-        String info = s.lesson.timeRange();
-        if (!s.date.equals(mainDate)) info = DAY_SHORT[s.date.getDayOfWeek().getValue()] + " " + info;
-        String room = s.lesson.roomText();
-        if (!room.isEmpty()) info += " · " + room;
-        v.setTextViewText(infoId, info);
+        v.setTextViewText(infoId, slotInfo(s, mainDate));
     }
 
-    private static String dayWord(LocalDate today, LocalDate d) {
+    public static String slotInfo(Slot s, LocalDate refDate) {
+        String info = s.lesson.timeRange();
+        if (!s.date.equals(refDate)) info = DAY_SHORT[s.date.getDayOfWeek().getValue()] + " " + info;
+        String room = s.lesson.roomText();
+        if (!room.isEmpty()) info += " · " + room;
+        return info;
+    }
+
+    public static String dayWord(LocalDate today, LocalDate d) {
         if (d.equals(today)) return "Сегодня";
         if (d.equals(today.plusDays(1))) return "Завтра";
         String w = DAY_ACC[d.getDayOfWeek().getValue()];
@@ -181,11 +207,8 @@ public class LessonWidget extends AppWidgetProvider {
         PendingIntent pi = tickIntent(c);
         boolean exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms();
         try {
-            if (exact) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
-            } else {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
-            }
+            if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
         } catch (SecurityException e) {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
         }

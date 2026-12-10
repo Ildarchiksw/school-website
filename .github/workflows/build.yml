@@ -22,6 +22,13 @@ jobs:
         with:
           gradle-version: 8.11.1
 
+      - name: Download OCR language files
+        run: |
+          mkdir -p app/src/main/assets/tessdata
+          curl -fsSL -o app/src/main/assets/tessdata/rus.traineddata https://github.com/tesseract-ocr/tessdata/raw/main/rus.traineddata
+          curl -fsSL -o app/src/main/assets/tessdata/eng.traineddata https://github.com/tesseract-ocr/tessdata/raw/main/eng.traineddata
+          ls -la app/src/main/assets/tessdata
+
       - name: Build
         run: gradle assembleRelease --stacktrace
 

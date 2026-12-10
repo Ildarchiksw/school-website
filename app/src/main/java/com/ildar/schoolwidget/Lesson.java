@@ -10,6 +10,23 @@ public class Lesson {
     public String subject;
     public String room;
 
+    // Только для экрана проверки после распознавания (не сохраняются).
+    public boolean unsureSubject, unsureTime, unsureRoom;
+    public String hint = "";
+
+    public boolean unsure() {
+        return unsureSubject || unsureTime || unsureRoom;
+    }
+
+    public Lesson copy() {
+        Lesson l = new Lesson(start, end, subject, room);
+        l.unsureSubject = unsureSubject;
+        l.unsureTime = unsureTime;
+        l.unsureRoom = unsureRoom;
+        l.hint = hint;
+        return l;
+    }
+
     public Lesson(int start, int end, String subject, String room) {
         this.start = start;
         this.end = end;
